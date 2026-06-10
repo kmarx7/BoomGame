@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D 대포 슈팅 게임</title>
+    <style>
+        body {
+            font-family: 'Malgun Gothic', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #2c3e50;
+            color: #ecf0f1;
+            margin: 0;
+            padding: 20px;
+        }
+
+        h1 {
+            margin-top: 0;
+        }
+
+        #game-container {
+            position: relative;
+            background-color: #87CEEB;
+            border: 4px solid #34495e;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #ui-panel {
+            margin-top: 15px;
+            background: #34495e;
+            padding: 15px 25px;
+            border-radius: 8px;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+
+        input[type="number"] {
+            width: 60px;
+            padding: 5px;
+            font-size: 16px;
+            text-align: center;
+        }
+
+        button {
+            padding: 8px 15px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            background-color: #e74c3c;
+            color: white;
+            border: none;
+            border-radius: 4px;
+        }
+
+        button:hover {
+            background-color: #c0392b;
+        }
+
+        .turn-p1 {
+            color: #3498db;
+            font-weight: bold;
+            font-size: 1.2em;
+        }
+
+        .turn-p2 {
+            color: #e67e22;
+            font-weight: bold;
+            font-size: 1.2em;
+        }
+    </style>
+</head>
+<body>
+    <h1>🚀 대포 슈팅 게임</h1>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+    </div>
+
+    <div id="ui-panel">
+        <span id="turn-indicator" class="turn-p1">Player 1 턴 (왼쪽)</span>
+        <label>각도: <input type="number" id="angle" value="45" min="0" max="90"></label>
+        <label>파워: <input type="number" id="power" value="60" min="10" max="150"></label>
+        <button id="fire-btn">발사 (Enter)</button>
+        <button id="reset-btn" style="display: none; background-color: #2ecc71;">새 게임</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const angleInput = document.getElementById('angle');
+        const powerInput = document.getElementById('power');
+        const fireBtn = document.getElementById('fire-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const turnIndicator = document.getElementById('turn-indicator');
+
+        let terrain = [];
+        let players = [];
+        let currentPlayer = 0;
+        let projectile = null;
+        let particles = [];
+        let isGameOver = false;
+        const gravity = 0.15;
+
+        function generateTerrain() {
+            terrain = [];
+            const offset1 = Math.random() * 100;
+            const offset2 = Math.random() * 100;
+            for (let x = 0; x < canvas.width; x++) {
+                const y = 250 + Math.sin((x + offset1) / 80) * 40 + Math.sin((x + offset2) / 40) * 20;
+                terrain.push(y);
+            }
+        }
+
+        function initPlayers() {
+            const p1x = Math.floor(50 + Math.random() * 100);
+            players[0] = { x: p1x, y: terrain[p1x], color: '#2980b9', alive: true };
+
+            const p2x = Math.floor(canvas.width - 150 - Math.random() * 100);
+            players[1] = { x: p2x, y: terrain[p2x], color: '#d35400', alive: true };
+        }
+
+        function resetGame() {
+            generateTerrain();
+            initPlayers();
+            currentPlayer = 0;
+            projectile = null;
+            particles = [];
+            isGameOver = false;
+            updateUI();
+            angleInput.value = 45;
+            powerInput.value = 60;
+            resetBtn.style.display = 'none';
+            fireBtn.style.display = 'inline-block';
+        }
+
+        function fire() {
+            if (projectile || isGameOver) return;
+
+            let angle = parseFloat(angleInput.value);
+            const power = parseFloat(powerInput.value);
+
+            if (currentPlayer === 1) {
+                angle = 180 - angle;
+            }
+
+            const rad = angle * Math.PI / 180;
+            const shooter = players[currentPlayer];
+            projectile = {
+                x: shooter.x,
+                y: shooter.y - 10,
+                vx: Math.cos(rad) * (power * 0.12),
+                vy: -Math.sin(rad) * (power * 0.12),
+                trail: []
+            };
+        }
+
+        function createExplosion(x, y, color) {
+            for (let i = 0; i < 30; i++) {
+                particles.push({
+                    x,
+                    y,
+                    vx: (Math.random() - 0.5) * 5,
+                    vy: (Math.random() - 0.5) * 5,
+                    life: 30,
+                    color
+                });
+            }
+        }
+
+        function update() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#27ae60';
+            ctx.beginPath();
+            ctx.moveTo(0, canvas.height);
+            for (let x = 0; x < canvas.width; x++) {
+                ctx.lineTo(x, terrain[x]);
+            }
+            ctx.lineTo(canvas.width, canvas.height);
+            ctx.closePath();
+            ctx.fill();
+
+            players.forEach((p) => {
+                if (!p.alive) return;
+
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 12, Math.PI, 0);
+                ctx.fill();
+                ctx.fillRect(p.x - 15, p.y, 30, 10);
+            });
+
+            if (projectile) {
+                projectile.trail.push({ x: projectile.x, y: projectile.y });
+
+                projectile.vy += gravity;
+                projectile.x += projectile.vx;
+                projectile.y += projectile.vy;
+
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                projectile.trail.forEach((pt) => {
+                    ctx.beginPath();
+                    ctx.arc(pt.x, pt.y, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(projectile.x, projectile.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                let hit = false;
+                let targetHit = false;
+
+                if (projectile.x < 0 || projectile.x > canvas.width || projectile.y > canvas.height) {
+                    hit = true;
+                } else if (projectile.y >= terrain[Math.floor(projectile.x)]) {
+                    hit = true;
+                    createExplosion(projectile.x, projectile.y, '#e74c3c');
+                }
+
+                const targetIndex = currentPlayer === 0 ? 1 : 0;
+                const target = players[targetIndex];
+                const dist = Math.hypot(projectile.x - target.x, projectile.y - target.y);
+
+                if (dist < 20) {
+                    hit = true;
+                    targetHit = true;
+                    target.alive = false;
+                    createExplosion(target.x, target.y, '#f1c40f');
+                }
+
+                if (hit) {
+                    projectile = null;
+                    if (targetHit) {
+                        isGameOver = true;
+                        turnIndicator.textContent = `🎉 Player ${currentPlayer + 1} 승리!`;
+                        turnIndicator.style.color = '#f1c40f';
+                        fireBtn.style.display = 'none';
+                        resetBtn.style.display = 'inline-block';
+                    } else {
+                        currentPlayer = currentPlayer === 0 ? 1 : 0;
+                        updateUI();
+                    }
+                }
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life--;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, Math.random() * 3 + 1, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        function updateUI() {
+            if (currentPlayer === 0) {
+                turnIndicator.textContent = 'Player 1 턴 (왼쪽)';
+                turnIndicator.className = 'turn-p1';
+            } else {
+                turnIndicator.textContent = 'Player 2 턴 (오른쪽)';
+                turnIndicator.className = 'turn-p2';
+            }
+            angleInput.focus();
+        }
+
+        fireBtn.addEventListener('click', fire);
+        resetBtn.addEventListener('click', resetGame);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                if (isGameOver) resetGame();
+                else fire();
+            }
+        });
+
+        resetGame();
+        update();
+    </script>
+</body>
+</html>
